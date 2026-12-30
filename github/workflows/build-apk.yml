@@ -8,6 +8,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Ensure www/index.html exists
+    run: |
+      mkdir -p www
+      if [ -f index.html ] && [ ! -f www/index.html ]; then cp index.html www/index.html; fi
       - uses: actions/setup-node@v4
         with:
           node-version: "20"
