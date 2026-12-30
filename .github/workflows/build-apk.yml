@@ -44,33 +44,57 @@ jobs:
           sed -i 's/targetSdkVersion.*/targetSdkVersion = 35/' android/variables.gradle
 
           python3 - <<'PY'
-          import os, shutil
+          import re, shutil
           from pathlib import Path
+          from PIL import Image
 
-          # 1) نسخ أيقونة اللعبة إلى مجلدات mipmap و drawable
-          icon_candidates = list(Path('.').glob('icon.*')) + [p for p in Path('.').glob('*.png') if p.name != 'index.html']
-          icon_path = next((p for p in icon_candidates if p.name.lower() == 'icon.png'), None) or (icon_candidates[0] if icon_candidates else None)
+          src = Path("icon.png")
+          if not src.exists():
+              candidates = [p for p in Path(".").glob("*.png") if p.name.lower() != "index.html"]
+              src = candidates[0] if candidates else None
 
-          res_dir = Path('android/app/src/main/res')
-          if icon_path and icon_path.exists():
-              for d in res_dir.glob('mipmap-*'):
-                  shutil.copy2(icon_path, d / 'ic_launcher.png')
-                  shutil.copy2(icon_path, d / 'ic_launcher_round.png')
-                  shutil.copy2(icon_path, d / 'ic_launcher_foreground.png')
-              # إزالة adaptive icon xml إن وُجد لتفادي تجاهل PNG المباشر على بعض الأجهزة
-              for anydpi in res_dir.glob('mipmap-anydpi*'):
-                  for xml in anydpi.glob('*.xml'):
+          res_dir = Path("android/app/src/main/res")
+          if src and src.exists():
+              img = Image.open(src).convert("RGBA")
+              # تأكد أن المصدر عالي الدقة قبل التصغير
+              if img.size[0] < 512 or img.size[1] < 512:
+                  img = img.resize((1024, 1024), Image.Resampling.LANCZOS)
+
+              sizes = {
+                  "mipmap-mdpi": 48,
+                  "mipmap-hdpi": 72,
+                  "mipmap-xhdpi": 96,
+                  "mipmap-xxhdpi": 144,
+                  "mipmap-xxxhdpi": 192,
+              }
+              for folder, px in sizes.items():
+                  out_dir = res_dir / folder
+                  out_dir.mkdir(parents=True, exist_ok=True)
+                  resized = img.resize((px, px), Image.Resampling.LANCZOS)
+                  resized.save(out_dir / "ic_launcher.png", format="PNG", optimize=False)
+                  resized.save(out_dir / "ic_launcher_round.png", format="PNG", optimize=False)
+
+                  # طبقة أمامية لـ Adaptive Icon بمقاس 108dp تقريبي مع هامش أمان
+                  fg_px = int(round(px * (108 / 48)))
+                  canvas = Image.new("RGBA", (fg_px, fg_px), (0, 0, 0, 0))
+                  inner = int(round(fg_px * 0.72))
+                  inner_img = img.resize((inner, inner), Image.Resampling.LANCZOS)
+                  offset = (fg_px - inner) // 2
+                  canvas.paste(inner_img, (offset, offset), inner_img)
+                  canvas.save(out_dir / "ic_launcher_foreground.png", format="PNG", optimize=False)
+
+              # إزالة أي xml قديم يسبب تعارض مع PNG المباشر
+              for anydpi in res_dir.glob("mipmap-anydpi*"):
+                  for xml in anydpi.glob("*.xml"):
                       xml.unlink(missing_ok=True)
 
-          # 2) إجبار الفتح بالعرض التلقائي (landscape) في AndroidManifest.xml
-          manifest = Path('android/app/src/main/AndroidManifest.xml')
-          text = manifest.read_text(encoding='utf-8')
-          if 'android:screenOrientation=' in text:
-              import re
+          manifest = Path("android/app/src/main/AndroidManifest.xml")
+          text = manifest.read_text(encoding="utf-8")
+          if "android:screenOrientation=" in text:
               text = re.sub(r'android:screenOrientation="[^"]*"', 'android:screenOrientation="sensorLandscape"', text)
           else:
-              text = text.replace('<activity', '<activity android:screenOrientation="sensorLandscape"', 1)
-          manifest.write_text(text, encoding='utf-8')
+              text = text.replace("<activity", '<activity android:screenOrientation="sensorLandscape"', 1)
+          manifest.write_text(text, encoding="utf-8")
           PY
 
           cd android
