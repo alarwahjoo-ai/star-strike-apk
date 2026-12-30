@@ -56,10 +56,23 @@ jobs:
               icon_path = candidates[0] if candidates else None
 
           if icon_path and icon_path.exists():
+              # حذف أي adaptive xml أو drawable قديم يسبب إطار أبيض
+              for anydpi in res_dir.glob("mipmap-anydpi*"):
+                  shutil.rmtree(anydpi, ignore_errors=True)
+              for xml in (res_dir / "values").glob("ic_launcher*"):
+                  xml.unlink(missing_ok=True)
+
               try:
                   from PIL import Image
                   img = Image.open(icon_path).convert("RGBA")
-                  if min(img.size) < 512:
+                  # قص مركزي للمربع الكامل لو الأبعاد مش متساوية
+                  w, h = img.size
+                  side = min(w, h)
+                  left = (w - side) // 2
+                  top = (h - side) // 2
+                  img = img.crop((left, top, left + side, top + side))
+
+                  if side < 512:
                       img = img.resize((1024, 1024), Image.Resampling.LANCZOS)
 
                   sizes = {
@@ -72,20 +85,10 @@ jobs:
                   for folder, px in sizes.items():
                       out_dir = res_dir / folder
                       out_dir.mkdir(parents=True, exist_ok=True)
-                      img.resize((px, px), Image.Resampling.LANCZOS).save(out_dir / "ic_launcher.png", format="PNG", optimize=False)
-                      img.resize((px, px), Image.Resampling.LANCZOS).save(out_dir / "ic_launcher_round.png", format="PNG", optimize=False)
-
-                      fg_px = int(round(px * (108 / 48)))
-                      canvas = Image.new("RGBA", (fg_px, fg_px), (0, 0, 0, 0))
-                      inner = int(round(fg_px * 0.72))
-                      inner_img = img.resize((inner, inner), Image.Resampling.LANCZOS)
-                      offset = (fg_px - inner) // 2
-                      canvas.paste(inner_img, (offset, offset), inner_img)
-                      canvas.save(out_dir / "ic_launcher_foreground.png", format="PNG", optimize=False)
-
-                  for anydpi in res_dir.glob("mipmap-anydpi*"):
-                      for xml in anydpi.glob("*.xml"):
-                          xml.unlink(missing_ok=True)
+                      full = img.resize((px, px), Image.Resampling.LANCZOS)
+                      full.save(out_dir / "ic_launcher.png", format="PNG", optimize=False)
+                      full.save(out_dir / "ic_launcher_round.png", format="PNG", optimize=False)
+                      full.save(out_dir / "ic_launcher_foreground.png", format="PNG", optimize=False)
               except Exception as e:
                   print("PIL fallback to direct copy:", e)
                   for d in res_dir.glob("mipmap-*"):
@@ -95,10 +98,14 @@ jobs:
 
           manifest = Path("android/app/src/main/AndroidManifest.xml")
           text = manifest.read_text(encoding="utf-8")
+
           if "android:screenOrientation=" in text:
               text = re.sub(r'android:screenOrientation="[^"]*"', 'android:screenOrientation="sensorLandscape"', text)
           else:
               text = text.replace("<activity", '<activity android:screenOrientation="sensorLandscape"', 1)
+
+          text = re.sub(r'android:icon="[^"]*"', 'android:icon="@mipmap/ic_launcher"', text)
+          text = re.sub(r'android:roundIcon="[^"]*"', 'android:roundIcon="@mipmap/ic_launcher_round"', text)
           manifest.write_text(text, encoding="utf-8")
           PY
 
