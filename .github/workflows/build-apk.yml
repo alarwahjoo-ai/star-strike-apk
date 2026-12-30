@@ -1,0 +1,36 @@
+name: Build Star Strike APK
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Ensure www/index.html exists
+        run: |
+          mkdir -p www
+          if [ -f index.html ] && [ ! -f www/index.html ]; then cp index.html www/index.html; fi
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: "temurin"
+          java-version: "21"
+      - uses: android-actions/setup-android@v3
+      - name: Build Capacitor APK
+        run: |
+          npm init -y
+          npm install @capacitor/core @capacitor/cli @capacitor/android
+          npx cap init "Star Strike" "com.youssef.starstrike" --web-dir=www
+          npx cap add android
+          npx cap copy android
+          sed -i 's/minSdkVersion.*/minSdkVersion = 29/' android/variables.gradle || true
+          cd android
+          ./gradlew assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: star-strike-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
